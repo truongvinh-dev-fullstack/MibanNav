@@ -1,0 +1,16 @@
+<script>
+export default {
+  globalState: {
+    lastNav: null,
+    isConnected: false
+  },
+
+  onCreate() {
+    console.info('[BandNav Mini] App created')
+  },
+
+  onDestroy() {
+    console.info('[BandNav Mini] App destroyed')
+  }
+}
+</script>

@@ -1,0 +1,423 @@
+<template>
+  <div class="page-root">
+    <!-- Top Zone: 192 x 240 px (Mini-map or large fallback arrow) -->
+    <stack class="top-zone">
+      <div class="map-container" if="{{ showMap }}">
+        <image
+          class="map-image"
+          src="{{ mapImageSrc }}"
+          onerror="onMapImageError"
+        ></image>
+      </div>
+
+      <div class="arrow-fallback-box" else>
+        <div class="hero-halo">
+          <image class="hero-arrow" src="{{ arrowIcon }}"></image>
+        </div>
+        <text class="fallback-hint">{{ fallbackHint }}</text>
+      </div>
+
+      <div class="demo-badge" if="{{ isMockRunning }}">
+        <text class="demo-badge-text">DEMO</text>
+      </div>
+    </stack>
+
+    <!-- Middle Zone: 192 x 130 px (Turn icon + prominent distance) -->
+    <div class="mid-zone">
+      <div class="mid-map-row" if="{{ showMap }}">
+        <image class="mid-arrow" src="{{ arrowIcon }}"></image>
+        <text class="dist-text {{ isUrgent ? 'dist-urgent' : '' }}">{{ distDisplay }}</text>
+      </div>
+
+      <div class="mid-arrow-col" else>
+        <text class="dist-text-lg {{ isUrgent ? 'dist-urgent' : '' }}">{{ distDisplay }}</text>
+        <text class="turn-label">{{ turnLabel }}</text>
+      </div>
+    </div>
+
+    <!-- Subtle separator -->
+    <div class="divider"></div>
+
+    <!-- Bottom Zone: 192 x 119 px (Street name + ETA + BT status) -->
+    <div class="bottom-zone" onlongpress="toggleMockDemo">
+      <text class="street-text">{{ streetDisplay }}</text>
+
+      <div class="status-row">
+        <div class="bt-dot {{ isConnected ? 'bt-on' : 'bt-off' }}"></div>
+        <text class="eta-text">{{ etaDisplay }}</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import brightness from '@system.brightness'
+import bandReceiver from '../../services/bandReceiver'
+
+const ARROW_ICONS = {
+  straight: '/common/icons/arrow_straight.png',
+  left: '/common/icons/arrow_left.png',
+  right: '/common/icons/arrow_right.png',
+  slight_left: '/common/icons/arrow_slight_left.png',
+  slight_right: '/common/icons/arrow_slight_right.png',
+  u_turn: '/common/icons/arrow_u_turn.png',
+  roundabout: '/common/icons/arrow_roundabout.png',
+  arrive: '/common/icons/arrow_arrive.png'
+}
+
+const ARROW_LABELS = {
+  straight: 'Đi thẳng',
+  left: 'Rẽ trái',
+  right: 'Rẽ phải',
+  slight_left: 'Chếch trái',
+  slight_right: 'Chếch phải',
+  u_turn: 'Quay đầu',
+  roundabout: 'Vòng xuyến',
+  arrive: 'Đã đến nơi'
+}
+
+function isDistanceUrgent(distStr, arrow) {
+  if (arrow === 'arrive') {
+    return true
+  }
+  if (typeof distStr !== 'string') {
+    return false
+  }
+  const normalized = distStr.toLowerCase().trim()
+  if (normalized.indexOf('km') >= 0) {
+    return false
+  }
+  const match = normalized.match(/^(\d+(?:\.\d+)?)/)
+  if (!match) {
+    return false
+  }
+  const meters = parseFloat(match[1])
+  return meters >= 0 && meters <= 60
+}
+
+export default {
+  private: {
+    mode: 'map',
+    arrow: 'straight',
+    dist: '--',
+    street: 'BandNav Mini',
+    eta: '--:--',
+    mapImageSrc: '',
+    mapFailed: false,
+    isConnected: false,
+    isMockRunning: false
+  },
+
+  computed: {
+    showMap() {
+      return this.mode === 'map' && this.mapImageSrc !== '' && !this.mapFailed
+    },
+
+    arrowIcon() {
+      return ARROW_ICONS[this.arrow] || ARROW_ICONS.straight
+    },
+
+    turnLabel() {
+      return ARROW_LABELS[this.arrow] || ARROW_LABELS.straight
+    },
+
+    fallbackHint() {
+      return this.mode === 'arrow' ? 'CHỈ MŨI TÊN' : 'ĐANG CHỜ BẢN ĐỒ'
+    },
+
+    distDisplay() {
+      return this.dist && this.dist.length > 0 ? this.dist : '--'
+    },
+
+    streetDisplay() {
+      return this.street && this.street.length > 0 ? this.street : 'Chưa có dữ liệu'
+    },
+
+    etaDisplay() {
+      return this.eta && this.eta.length > 0 ? `ETA ${this.eta}` : 'ETA --:--'
+    },
+
+    isUrgent() {
+      return isDistanceUrgent(this.dist, this.arrow)
+    }
+  },
+
+  onInit() {
+    this.setKeepScreenOn(true)
+
+    bandReceiver.start({
+      // Set true temporarily if you want Demo mode to start automatically on boot
+      useMock: false,
+      onNavUpdate: (nav) => {
+        this.arrow = nav.arrow
+        this.dist = nav.dist
+        this.street = nav.street || this.street
+        this.eta = nav.eta || this.eta
+        this.mode = nav.mode
+        if (nav.mode === 'map' && this.mapFailed) {
+          this.mapFailed = false
+        }
+      },
+      onMapUpdated: (uri) => {
+        this.mapFailed = false
+        this.mapImageSrc = uri
+      },
+      onConnectionChange: (connected) => {
+        this.isConnected = connected
+      },
+      onMockStateChange: (running) => {
+        this.isMockRunning = running
+      }
+    })
+  },
+
+  onShow() {
+    this.setKeepScreenOn(true)
+  },
+
+  onHide() {
+    this.setKeepScreenOn(false)
+  },
+
+  onDestroy() {
+    this.setKeepScreenOn(false)
+    bandReceiver.stop()
+  },
+
+  onMapImageError() {
+    console.warn('[BandNav Mini] Failed to render mini-map image, switching to arrow fallback')
+    this.mapFailed = true
+  },
+
+  toggleMockDemo() {
+    bandReceiver.toggleMockDemo()
+  },
+
+  setKeepScreenOn(enabled) {
+    if (!brightness || typeof brightness.setKeepScreenOn !== 'function') {
+      return
+    }
+    try {
+      brightness.setKeepScreenOn({
+        keepScreenOn: Boolean(enabled),
+        success: () => {
+          console.info(`[BandNav Mini] keepScreenOn = ${enabled}`)
+        },
+        fail: (data, code) => {
+          console.warn(`[BandNav Mini] setKeepScreenOn failed: ${code}`, data)
+        }
+      })
+    } catch (e) {
+      console.warn('[BandNav Mini] brightness API error')
+    }
+  }
+}
+</script>
+
+<style>
+.page-root {
+  width: 192px;
+  height: 490px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* --- Top Zone: 192 x 240 px --- */
+.top-zone {
+  width: 192px;
+  height: 240px;
+  background-color: #000000;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-container {
+  width: 192px;
+  height: 240px;
+  background-color: #000000;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-image {
+  width: 192px;
+  height: 240px;
+  object-fit: cover;
+}
+
+.arrow-fallback-box {
+  width: 192px;
+  height: 240px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 22px;
+}
+
+.hero-halo {
+  width: 142px;
+  height: 142px;
+  border-radius: 71px;
+  background-color: #111622;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-arrow {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+}
+
+.fallback-hint {
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #64748b;
+  letter-spacing: 1px;
+  text-align: center;
+}
+
+.demo-badge {
+  position: absolute;
+  top: 18px;
+  right: 14px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background-color: #0f172a;
+  border: 1px solid #38bdf8;
+}
+
+.demo-badge-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #38bdf8;
+}
+
+/* --- Middle Zone: 192 x 130 px --- */
+.mid-zone {
+  width: 192px;
+  height: 130px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+}
+
+.mid-map-row {
+  width: 176px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.mid-arrow {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  margin-bottom: 4px;
+}
+
+.mid-arrow-col {
+  width: 176px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.dist-text {
+  width: 176px;
+  font-size: 38px;
+  font-weight: bold;
+  color: #ffffff;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.dist-text-lg {
+  width: 176px;
+  font-size: 44px;
+  font-weight: bold;
+  color: #ffd60a;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.dist-urgent {
+  color: #ffd60a;
+}
+
+.turn-label {
+  margin-top: 6px;
+  width: 172px;
+  font-size: 19px;
+  font-weight: bold;
+  color: #e2e8f0;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* --- Divider --- */
+.divider {
+  width: 144px;
+  height: 1px;
+  background-color: #1e2430;
+}
+
+/* --- Bottom Zone: 192 x 119 px --- */
+.bottom-zone {
+  width: 192px;
+  height: 119px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px 24px 14px;
+}
+
+.street-text {
+  width: 164px;
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: bold;
+  color: #f1f5f9;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.status-row {
+  margin-top: 8px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.bt-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  margin-right: 7px;
+}
+
+.bt-on {
+  background-color: #22c55e;
+}
+
+.bt-off {
+  background-color: #ef4444;
+}
+
+.eta-text {
+  font-size: 16px;
+  color: #94a3b8;
+  lines: 1;
+}
+</style>
